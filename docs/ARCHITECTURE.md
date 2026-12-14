@@ -4,13 +4,14 @@ CRISP is a single-user incident journal with a React client and an Express API b
 
 ## Components
 
-- `client/src/pages` owns the archive, incident editor, and incident detail screens.
-- `client/src/components` contains reusable interface pieces such as the header, status and severity labels, list rows, form fields, and timeline.
-- `client/src/services` contains the API client so pages do not construct request URLs or parse responses independently.
+- `client/src/pages` owns the archive, incident editor, incident detail, Insights, and About screens.
+- `client/src/components` contains reusable interface pieces such as the header, status and severity labels, and incident rows. The timeline and forms remain close to their page-level interactions.
+- `client/src/services` contains the API client and native Markdown export so pages do not construct request URLs or download content independently.
 - `server/app.js` configures Express middleware and routes without opening a port, so tests can import the app.
 - `server/server.js` loads configuration, connects to MongoDB, and only then starts the HTTP listener.
 - `server/routes` maps HTTP paths to controller actions. `server/controllers` applies the request and response flow. `server/validators` checks incoming fields, while `server/middleware` handles validation and unexpected errors.
 - `server/models/Incident.js` defines the single `incidents` collection and its embedded investigation entries.
+- `server/utils` holds deterministic keyword similarity and the response formatting for aggregated insights.
 
 ## Request lifecycle
 
@@ -33,7 +34,7 @@ sequenceDiagram
 
 ## Data model
 
-The `incidents` collection stores title, description, optional error message, severity, status, normalized tags, an embedded `timeline`, optional root cause and resolution, `resolvedAt`, and Mongoose `createdAt`/`updatedAt` timestamps. Each timeline entry has a generated ObjectId, a required note, and a server-generated timestamp. Embedding notes keeps the investigation history with its incident and lets a single incident response include its complete case file.
+The `incidents` collection stores title, description, optional error message, severity, status, normalized tags, an embedded `timeline`, optional root cause, resolution, and prevention notes, `resolvedAt`, and Mongoose `createdAt`/`updatedAt` timestamps. Prevention notes are optional and default to an empty string, so older MongoDB records remain usable. Each timeline entry has a generated ObjectId, a required note, and a server-generated timestamp. Embedding notes keeps the investigation history with its incident and lets a single incident response include its complete case file.
 
 ## API contract
 
@@ -44,6 +45,8 @@ All API responses use `{ success, data }` for successful JSON requests and `{ su
 | `GET /api/health` | Report API and database availability |
 | `GET /api/incidents` | List most recently updated incidents; supports `search`, `status`, `severity`, and `tag` |
 | `GET /api/incidents/stats` | Global total, active, and resolved counts, independent of list filters |
+| `GET /api/incidents/insights` | MongoDB-aggregated counts, resolution rate, elapsed resolution time, severity distribution, and frequent tags |
+| `POST /api/incidents/similar` | Validate entered incident fields and return up to three scored archive matches |
 | `GET /api/incidents/:id` | Retrieve one incident |
 | `POST /api/incidents` | Create an incident |
 | `PATCH /api/incidents/:id` | Update allowlisted fields without replacing its timeline |
@@ -52,10 +55,28 @@ All API responses use `{ success, data }` for successful JSON requests and `{ su
 
 The stats route is registered before the dynamic `:id` route. Search text is escaped before regular-expression use. MongoDB filters and updates are assembled from validated values rather than passing request objects directly to Mongoose.
 
+## Similar incident scoring
+
+`server/utils/incidentSimilarity.js` normalizes text with Unicode normalization and lowercasing, extracts unique letter and number tokens, and removes common words and generic error terms. It compares corresponding fields: shared title tokens score 3 each, shared error-message tokens 3, exact normalized tags 2, and shared description tokens 1. Zero-score records are removed. Results sort by score, resolved status as a tie-breaker, then most recently updated, and are capped at three. The client debounces requests and aborts stale requests. Matching keywords are returned for display. This is transparent keyword overlap; it does not infer meaning, synonyms, or root cause, and its score is not a confidence percentage.
+
+## Engineering insights
+
+`GET /api/incidents/insights` uses a MongoDB `$facet` aggregation for counts, severity, frequent tags, and average resolution duration. Resolution rate is `resolved / total * 100`; it is zero when total is zero. Average elapsed resolution time uses `resolvedAt - createdAt` for resolved records with valid dates and non-negative durations. Missing timestamps are excluded, and an empty set yields a null average. This is calendar elapsed time, not hands-on debugging time. The page renders counts with CSS bars and no chart library.
+
+## Prevention and Markdown export
+
+`preventionNotes` is an optional, trimmed string up to 5,000 characters. It is included in field allowlists, validation, search, create/edit forms, incident details, and Markdown export. The schema default supports existing records with no stored value.
+
+The detail page creates a Markdown document with native `Blob` and object URL APIs. It includes incident metadata, description, error output, timestamped timeline, root cause, resolution, prevention notes, and dates. The code-fence length grows beyond any backtick run in the error text so multiline output is not truncated by Markdown formatting. The filename is restricted to safe ASCII characters and includes a short record identifier.
+
+## Product philosophy and navigation
+
+CRISP means Capture, Resolve, Investigate, Store, Prevent. These words describe the product philosophy, not a required step-by-step workflow. Journal and Insights appear in the small top navigation; About CRISP is available in the footer. The wordmark returns to the journal.
+
 ## Business rules
 
 - Title and description must contain non-whitespace text. Severity is `low`, `medium`, `high`, or `critical`; status is `open`, `investigating`, or `resolved`.
-- Tags are trimmed, normalized, deduplicated, and limited to 10 values of at most 30 characters each.
+- Tags are trimmed, normalized, deduplicated, and limited to 10 values of at most 30 characters each. Optional prevention notes are limited to 5,000 characters.
 - A resolved incident requires a nonempty root cause and resolution. The server sets `resolvedAt`, preserves it for edits to an already resolved incident, and clears it when the incident is reopened.
 - Reopening does not erase notes, root cause, or resolution. General incident updates cannot replace the timeline; notes are appended through the timeline endpoint.
 - IDs are validated before database lookup. Protected fields such as `_id`, timestamps, and `resolvedAt` are controlled by the server.

@@ -1,10 +1,12 @@
 import { Router } from 'express';
-import { listIncidents,getStats,getIncident,createIncident,updateIncident,deleteIncident,addTimelineEntry } from '../controllers/incidentController.js';
+import { listIncidents,getStats,getInsights,findSimilar,getIncident,createIncident,updateIncident,deleteIncident,addTimelineEntry } from '../controllers/incidentController.js';
 import { validateRequest } from '../middleware/validate.js';
-import { idValidator,listValidators,timelineValidator,validateIncidentBody } from '../validators/incidentValidator.js';
+import { idValidator,listValidators,similarIncidentValidator,timelineValidator,validateIncidentBody } from '../validators/incidentValidator.js';
 const router=Router();
 router.get('/',listValidators,validateRequest,listIncidents);
 router.get('/stats',getStats);
+router.get('/insights',getInsights);
+router.post('/similar',similarIncidentValidator,validateRequest,findSimilar);
 router.get('/:id',idValidator,validateRequest,getIncident);
 router.post('/',validateIncidentBody(),validateRequest,createIncident);
 router.patch('/:id',idValidator,validateIncidentBody({partial:true}),validateRequest,updateIncident);

@@ -1,4 +1,6 @@
 import Incident from '../models/Incident.js';
+import { findSimilarIncidents } from '../utils/incidentSimilarity.js';
+import { formatIncidentInsights } from '../utils/incidentInsights.js';
 
 function escapeRegex(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function normalizeTags(tags=[]) { return [...new Set(tags.map(tag=>tag.trim().toLowerCase()))]; }
@@ -12,10 +14,28 @@ export async function listIncidents(req,res,next) {
     if (req.query.tag) filter.tags = req.query.tag.trim().toLowerCase();
     if (req.query.search?.trim()) {
       const regex = new RegExp(escapeRegex(req.query.search.trim()),'i');
-      filter.$or = ['title','description','errorMessage','tags','rootCause','resolution'].map(field=>({[field]:regex}));
+      filter.$or = ['title','description','errorMessage','tags','rootCause','resolution','preventionNotes'].map(field=>({[field]:regex}));
     }
     const incidents = await Incident.find(filter).sort({updatedAt:-1}).lean();
     res.json({success:true,data:incidents});
+  } catch(error) { next(error); }
+}
+export async function findSimilar(req,res,next) {
+  try {
+    const candidates = await Incident.find({}, 'title description errorMessage tags status severity updatedAt').lean();
+    res.json({success:true,data:findSimilarIncidents(req.body,candidates)});
+  } catch(error) { next(error); }
+}
+export async function getInsights(req,res,next) {
+  try {
+    const [facets] = await Incident.aggregate([{ $facet: {
+      summary: [{ $group: { _id: null, total: { $sum: 1 }, active: { $sum: { $cond: [{ $in: ['$status',['open','investigating']] },1,0] } }, resolved: { $sum: { $cond: [{ $eq: ['$status','resolved'] },1,0] } } } }],
+      severity: [{ $group: { _id: '$severity', count: { $sum: 1 } } }],
+      tags: [{ $unwind: '$tags' },{ $group: { _id: '$tags', count: { $sum: 1 } } },{ $sort: { count: -1, _id: 1 } },{ $limit: 8 }],
+      resolutionTime: [{ $match: { status: 'resolved', createdAt: { $type: 'date' }, resolvedAt: { $type: 'date' } } },{ $project: { elapsedMs: { $subtract: ['$resolvedAt','$createdAt'] } } },{ $match: { elapsedMs: { $gte: 0 } } },{ $group: { _id: null, averageMs: { $avg: '$elapsedMs' }, count: { $sum: 1 } } }]
+    } }]);
+    const data = formatIncidentInsights({ ...facets, tags: (facets.tags || []).map(item => ({ tag: item._id, count: item.count })) });
+    res.json({success:true,data});
   } catch(error) { next(error); }
 }
 export async function getStats(req,res,next) {

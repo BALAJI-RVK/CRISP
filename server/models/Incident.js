@@ -10,6 +10,7 @@ const incidentSchema = new mongoose.Schema({
   timeline: { type: [timelineEntrySchema], default: [] },
   rootCause: { type: String, trim: true, maxlength: 5000, default: '' },
   resolution: { type: String, trim: true, maxlength: 5000, default: '' },
+  preventionNotes: { type: String, trim: true, maxlength: 5000, default: '' },
   resolvedAt: { type: Date, default: null }
 }, { timestamps: true, collection: 'incidents', strict: 'throw' });
 incidentSchema.pre('validate', function() {

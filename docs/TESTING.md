@@ -2,7 +2,9 @@
 
 ## Automated tests
 
-The server uses Node's built-in test runner and Supertest. Configure `TEST_MONGODB_URI` to a dedicated test database before running tests. If `TEST_MONGODB_URI` is unset, the integration suite is explicitly skipped. When set, the suite rejects a URI equal to `MONGODB_URI` and requires the database name to contain `test`; it clears only that isolated test collection before and after the suite. Never use production or valuable local data.
+The server and client use Node's built-in test runner. Server API integration cases use Supertest and require `TEST_MONGODB_URI` to point to a separate disposable database. Pure similarity and insight formatting tests, plus Markdown export tests, run without MongoDB.
+
+If `TEST_MONGODB_URI` is unset, the API integration suite is skipped. When set, the suite rejects a URI equal to `MONGODB_URI`, requires the database name to contain `test`, and clears only the test collection before each case and after the suite. Never use production or valuable local data.
 
 Example local configuration (replace the database name if needed):
 
@@ -11,13 +13,13 @@ $env:TEST_MONGODB_URI = 'mongodb://127.0.0.1:27017/crisp_test'
 npm test
 ```
 
-The suite is intended to cover health checks; validation and protected fields; incident create, list, search, filter, detail, update, and delete; statistics; timeline append and preservation; resolution transitions; invalid IDs; and missing records.
+The integration suite covers health, validation, create/list/search/filter/detail/update/delete, statistics, timeline preservation, resolution transitions, invalid IDs, similar incident matches and limits, insights aggregation, and prevention-note validation and persistence. Dependency-free tests cover keyword matching and limits, empty insights formatting, and Markdown content and code-fence handling.
 
 ## Executed results
 
-Executed 2026-12-14: `npm test` completed successfully with the single integration suite skipped because `TEST_MONGODB_URI` was not configured (0 passed, 0 failed, 1 skipped). No database-backed assertions ran.
+Executed 2026-12-14: root `npm test` completed successfully. Server utility tests: 6 passed, 0 failed; database-backed API suite skipped because `TEST_MONGODB_URI` was not configured. Client Markdown tests: 2 passed, 0 failed. No database-backed API assertions ran.
 
-Executed 2026-12-14: `npm run build` from `client/` completed successfully with Vite 6.4.6.
+Executed 2026-12-14: root `npm run build` completed successfully with Vite 6.4.6.
 
 ## Manual acceptance checklist
 
@@ -30,8 +32,13 @@ Executed 2026-12-14: `npm run build` from `client/` completed successfully with 
 - [ ] Resolve an incident with root cause and resolution; verify the timestamp is set, preserved on edit, and cleared when reopened.
 - [ ] Attempt to resolve without both required resolution fields and confirm the API rejects it.
 - [ ] Delete an incident, accept the confirmation, and verify it disappears only after a successful response.
-- [ ] Inspect the archive, editor, and detail screens at desktop and narrow mobile widths; verify keyboard focus and no horizontal overflow.
+- [ ] Enter related text on the new incident form; verify up to three relevant previous cases appear with matching terms and working links.
+- [ ] Open Insights and confirm its counts, severity bars, common tags, and elapsed resolution time reflect database records.
+- [ ] Add prevention notes, save, edit, search for them, and confirm they appear in details and Markdown export.
+- [ ] Export Markdown with multiline error output containing backticks; verify the file remains readable and its filename is safe.
+- [ ] Visit About CRISP and verify the philosophy, author credit, Journal/Insights navigation, wordmark link, and footer link.
+- [ ] Inspect archive, editor, Insights, About, and details at desktop and narrow mobile widths; verify keyboard focus and no horizontal overflow.
 
 ## Known unverified scenarios
 
-Until the commands above are executed, database integration, CORS behavior in a browser, mobile layout, and the complete CRUD flow remain unverified. A running MongoDB service and a dedicated test database are required for the integration suite.
+Database-backed similar-incident, insights, and prevention persistence behavior remains unverified until a dedicated test database is configured. CORS behavior in a browser, responsive layouts, browser download behavior, and the full CRUD flow require manual checks. A running MongoDB service and a dedicated test database are required for the integration suite.
