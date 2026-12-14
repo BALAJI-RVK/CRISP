@@ -277,12 +277,22 @@ See [docs/INSIGHTS.md](docs/INSIGHTS.md) for full details.
 - **Live startup and endpoint verification:** Confirmed `npm run dev` connects to MongoDB Atlas, `GET /api/health` returns `200`, `GET /api/incidents/insights` and `POST /api/incidents/similar` respond cleanly, and screenshots were captured from the live running client.
 - **Manual interactive browser QA** (interactive editing/deletion flows and browser `.md` file download dialog) remains for final human verification; see [docs/TESTING.md](docs/TESTING.md).
 
+## AI Development Experience (Code0)
+
 ### Code0 Integration and Developer Experience
 
-During the Frigga Cloud Labs assessment, Code0 (CodeZero) was installed in Visual Studio Code on the CRISP workspace, where its workflow sections, automation settings, `Test Writer` configuration, and custom `crispo` technical review agent were set up. Attempted technical reviews were blocked at execution time by a local GitHub Copilot CLI installation/`PATH` dependency error and remain unresolved pending CLI setup.
+During the Frigga Cloud Labs assessment, **Code0 (CodeZero)** was installed inside Visual Studio Code on the CRISP workspace in `asks first` approval mode. Specific tasks carried out in Code0:
 
+1. **Workspace and workflow exploration (Completed):** Connected Code0 to the CRISP repository and explored the Chat, Git Tree, Functions, Tasks, and Graph panels ([evidence](docs/code0-evidence/01-code0-workspace.png)).
+2. **Testing agent configuration (Completed):** Configured the specialized `Test Writer` agent for CRISP's Node/Supertest and Markdown export test suites.
+3. **Custom `crispo` review agent creation (Completed):** Created a custom technical review agent (`crispo`) with project-specific context, review responsibilities, and delegation settings.
+4. **Architecture, validation, and security review (Attempted / Blocked):** Prepared structured review prompts covering Express/React separation, field allowlists, regex escaping, and `resolvedAt` rules; execution was blocked by a local GitHub Copilot CLI installation/`PATH` error.
+5. **Similarity, insights, and testing review (Attempted / Blocked):** Prepared review tasks covering `incidentSimilarity.js`, MongoDB `$facet` insights, and `incidents.test.js`; blocked by the same unresolved Copilot CLI prerequisite. All 20 automated tests and the Vite build were verified directly via `npm test` and `npm run build`.
+
+Full first-hand report, onboarding product feedback, and Marketplace review draft:
 - [Code0 Developer Experience Report & Activity Log](docs/CODE0-EXPERIENCE.md)
 - [Code0 Product Feedback & Onboarding Proposal](docs/CODE0-PRODUCT-FEEDBACK.md)
+- [Code0 Marketplace Review Draft](docs/CODE0-REVIEW.md)
 
 ## Known Limitations
 
