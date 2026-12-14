@@ -1,0 +1,19 @@
+{
+  "name": "crisp-journal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A personal developer incident journal",
+  "scripts": {
+    "install:all": "npm install && cd server && npm install && cd ../client && npm install",
+    "dev": "concurrently -k \"cd server && npm run dev\" \"cd client && npm run dev\"",
+    "test": "cd server && npm test",
+    "build": "cd client && npm run build",
+    "seed": "cd server && npm run seed"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

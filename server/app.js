@@ -1,0 +1,16 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import mongoose from 'mongoose';
+import incidentRoutes from './routes/incidentRoutes.js';
+import { errorHandler } from './middleware/errorHandler.js';
+const app=express();
+const allowedOrigins=(process.env.CLIENT_ORIGIN||'http://localhost:5173').split(',').map(origin=>origin.trim());
+app.use(helmet());
+app.use(cors({origin(origin,callback){ if(!origin||allowedOrigins.includes(origin)) return callback(null,true); callback(new Error('Origin is not allowed by CORS.')); }}));
+app.use(express.json({limit:'1mb'}));
+app.get('/api/health',(req,res)=>{ const ready=mongoose.connection.readyState===1; res.status(ready?200:503).json({success:ready,data:ready?{status:'ok'}:{message:'Database is unavailable.'}}); });
+app.use('/api/incidents',incidentRoutes);
+app.use((req,res)=>res.status(404).json({success:false,message:'Route not found.',errors:[]}));
+app.use(errorHandler);
+export default app;
