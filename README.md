@@ -56,7 +56,7 @@ Copy-Item server/.env.example server/.env
 Copy-Item client/.env.example client/.env
 ```
 
-Set `MONGODB_URI` in `server/.env` to your local or Atlas database. Then start the app:
+Set `MONGODB_URI` in `server/.env` before starting the app. The example file points to local MongoDB at `127.0.0.1:27017`; that service must be running, or replace the value with your Atlas connection URI. The API waits for MongoDB before it listens on port 5000. For Atlas, allow your current client IP in Network Access and URL encode reserved characters in the database password. Then start the app:
 
 ```powershell
 npm run dev
