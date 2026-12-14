@@ -1,8 +1,8 @@
 # CRISP API reference
 
-Base URL during local development: `http://localhost:5000/api`. All request bodies are JSON. The API validates allowed fields and returns consistent JSON envelopes. CORS permits `CLIENT_ORIGIN`; it does not authenticate callers.
+Base URL during local development: `http://localhost:5000/api`. All request bodies are JSON (`Content-Type: application/json`). The API validates allowed fields and returns consistent JSON envelopes. CORS permits `CLIENT_ORIGIN`; it does not authenticate callers.
 
-## Responses and errors
+## Response envelopes and status codes
 
 Successful JSON responses:
 
@@ -10,103 +10,183 @@ Successful JSON responses:
 { "success": true, "data": {} }
 ```
 
-Errors:
+Error responses:
 
 ```json
-{ "success": false, "message": "Please check the request.", "errors": [{ "field": "title", "message": "title is required." }] }
+{
+  "success": false,
+  "message": "Please check the request.",
+  "errors": [{ "field": "title", "message": "title is required." }]
+}
 ```
 
-Common status codes: `200` read/update, `201` create, `204` delete (empty body), `400` invalid request or ID, `404` missing incident/route, `413` JSON body too large, `503` database unavailable, and `500` unexpected server failure. Internal stack traces and credentials are not returned.
+Status codes used across the API: `200` (read/update/match), `201` (create/timeline append), `204` (delete, empty body), `400` (validation, malformed ObjectId, or protected field), `404` (missing incident or unknown route), `413` (body > `1mb`), `503` (MongoDB unavailable), and `500` (unexpected server error). Stack traces and credentials are never returned.
+
+---
 
 ## Endpoints
 
-### `GET /health`
+### `GET /api/health`
 
-Returns `{ "success": true, "data": { "status": "ok" } }` when Mongoose is connected. Returns `503` with a database-unavailable message otherwise.
+Reports Express and Mongoose connection readiness.
 
-### `GET /incidents`
+- **Success (`200`):** `{ "success": true, "data": { "status": "ok" } }`
+- **Unavailable (`503`):** `{ "success": false, "data": { "message": "Database is unavailable." } }`
 
-Returns incidents sorted by most recently updated first. Optional query parameters:
+---
 
-| Parameter | Meaning |
-|---|---|
-| `search` | Case-insensitive escaped text search across title, description, error message, tags, root cause, resolution, and prevention notes |
-| `status` | `open`, `investigating`, or `resolved` |
-| `severity` | `low`, `medium`, `high`, or `critical` |
-| `tag` | One normalized tag |
+### `GET /api/incidents`
 
-Example: `/api/incidents?search=mongodb&status=resolved`.
+Lists incidents sorted by `updatedAt` descending.
 
-### `GET /incidents/stats`
+- **Query parameters (all optional):**
+  - `search`: case-insensitive escaped text search across `title`, `description`, `errorMessage`, `tags`, `rootCause`, `resolution`, and `preventionNotes`.
+  - `status`: `open`, `investigating`, or `resolved`.
+  - `severity`: `low`, `medium`, `high`, or `critical`.
+  - `tag`: single normalized tag (1–30 characters).
+- **Example:** `GET /api/incidents?search=mongodb&status=resolved`
+- **Response (`200`):**
 
-Returns global, unfiltered counts: `{ "total": 4, "active": 2, "resolved": 2 }`. Active means open or investigating.
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "_id": "507f1f77bcf86cd799439011",
+      "title": "MongoDB Atlas connection timeout",
+      "description": "The API failed to connect after an IP change.",
+      "errorMessage": "MongooseServerSelectionError: Server selection timed out",
+      "severity": "high",
+      "status": "resolved",
+      "tags": ["mongodb", "networking"],
+      "timeline": [],
+      "rootCause": "Atlas IP allowlist excluded the current host IP.",
+      "resolution": "Added the current IP range in Atlas Network Access.",
+      "preventionNotes": "Verify Atlas IP allowlist during deployment.",
+      "resolvedAt": "2026-12-11T14:00:00.000Z",
+      "createdAt": "2026-12-11T12:00:00.000Z",
+      "updatedAt": "2026-12-11T14:00:00.000Z"
+    }
+  ]
+}
+```
 
-### `GET /incidents/insights`
+- **Errors:** `400` on invalid filter values, `503` if database unavailable.
 
-Returns MongoDB-aggregated values:
+---
+
+### `GET /api/incidents/stats`
+
+Returns global unfiltered incident counts.
+
+- **Response (`200`):**
+
+```json
+{
+  "success": true,
+  "data": { "total": 5, "active": 2, "resolved": 3 }
+}
+```
+
+- **Errors:** `503` if database unavailable.
+
+---
+
+### `GET /api/incidents/insights`
+
+Returns MongoDB `$facet`-aggregated archive metrics.
+
+- **Response (`200`):**
 
 ```json
 {
   "success": true,
   "data": {
-    "total": 4,
+    "total": 5,
     "active": 2,
-    "resolved": 2,
-    "resolutionRate": 50,
-    "averageElapsedResolutionMs": 3600000,
-    "resolvedWithTimestamps": 2,
+    "resolved": 3,
+    "resolutionRate": 60,
+    "averageElapsedResolutionMs": 5400000,
+    "resolvedWithTimestamps": 3,
     "severityDistribution": [
-      { "severity": "low", "count": 0 },
+      { "severity": "low", "count": 1 },
       { "severity": "medium", "count": 1 },
       { "severity": "high", "count": 2 },
       { "severity": "critical", "count": 1 }
     ],
-    "topTags": [{ "tag": "mongodb", "count": 3 }]
+    "topTags": [
+      { "tag": "express", "count": 2 },
+      { "tag": "vite", "count": 2 }
+    ]
   }
 }
 ```
 
-`averageElapsedResolutionMs` is `null` if no resolved record has usable timestamps. `severityDistribution` always includes the four supported levels. `topTags` contains up to eight tags.
+- **Notes:** `averageElapsedResolutionMs` is `null` if no resolved incident has valid non-negative timestamps. `topTags` returns at most 8 tags.
 
-### `POST /incidents/similar`
+---
 
-Compares an unsaved report to existing incidents and returns up to three positive-score matches, including `matchingKeywords` for each. At least one nonblank input is required.
+### `POST /api/incidents/similar`
+
+Compares an unsaved incident draft against existing incidents and returns up to three positive-score matches.
+
+- **Allowed body fields:** `title` (<= 120 chars), `errorMessage` (<= 10,000 chars), `description` (<= 5,000 chars), `tags` (<= 10 strings of <= 30 chars). At least one field must contain non-whitespace text.
+- **Request:**
 
 ```json
 {
-  "title": "MongoDB connection timeout",
-  "errorMessage": "MongooseServerSelectionError: server selection timed out",
-  "description": "The API stopped connecting after a network change.",
-  "tags": ["mongodb", "network"]
+  "title": "MongoDB Atlas timeout after IP change",
+  "errorMessage": "MongooseServerSelectionError: ECONNREFUSED",
+  "description": "",
+  "tags": ["mongodb", "atlas"]
 }
 ```
 
-Field limits: title 120 characters, error message 10,000, description 5,000, up to 10 tags of at most 30 characters. Unknown fields are rejected. Results contain `_id`, `title`, `status`, `severity`, and `matchingKeywords`; a UI link uses `_id` to open the prior investigation.
-
-Example response:
+- **Response (`200`):**
 
 ```json
 {
   "success": true,
-  "data": [{
-    "_id": "507f1f77bcf86cd799439011",
-    "title": "MongoDB connection timeout",
-    "status": "resolved",
-    "severity": "high",
-    "matchingKeywords": ["mongodb", "timeout"]
-  }]
+  "data": [
+    {
+      "_id": "507f1f77bcf86cd799439011",
+      "title": "MongoDB Atlas connection timeout",
+      "status": "resolved",
+      "severity": "high",
+      "matchingKeywords": ["mongodb", "atlas", "timeout", "econnrefused"]
+    }
+  ]
 }
 ```
 
-### `GET /incidents/:id`
+- **Errors:** `400` if all fields are empty, unknown fields are sent, or limits are exceeded.
 
-Returns one incident including the embedded timeline and timestamps. Malformed MongoDB ObjectIds return `400`; valid IDs with no record return `404`.
+---
 
-### `POST /incidents`
+### `GET /api/incidents/:id`
 
-Creates an incident. Required: `title` (1–120 chars) and `description` (1–5,000 chars), both non-whitespace. Optional: `errorMessage` (10,000 max), `severity`, `status`, `tags`, `rootCause`, `resolution`, and `preventionNotes` (each 5,000 max). Defaults are medium severity and open status. Tags are trimmed, lowercased, deduplicated, and capped at 10 values. Resolved reports require nonblank root cause and resolution; `resolvedAt` is assigned by the server.
+Retrieves one incident document with its embedded timeline.
 
-Example:
+- **Path parameter:** `id` (valid MongoDB ObjectId).
+- **Response (`200`):** `{ "success": true, "data": { ...incident } }`
+- **Errors:** `400` malformed ObjectId, `404` incident not found, `503` database unavailable.
+
+---
+
+### `POST /api/incidents`
+
+Creates a new incident.
+
+- **Validation rules:**
+  - `title`: required, non-whitespace string, max `120` chars.
+  - `description`: required, non-whitespace string, max `5000` chars.
+  - `errorMessage`: optional string, max `10000` chars.
+  - `severity`: optional `low` | `medium` | `high` | `critical` (default `medium`).
+  - `status`: optional `open` | `investigating` | `resolved` (default `open`).
+  - `tags`: optional array of up to `10` non-empty strings (<= `30` chars each); trimmed, lowercased, and deduplicated.
+  - `rootCause`, `resolution`, `preventionNotes`: optional strings, max `5000` chars each. Both `rootCause` and `resolution` are required when `status === 'resolved'`.
+  - Unknown or server-managed fields (`_id`, `timeline`, `resolvedAt`, `createdAt`, `updatedAt`) are rejected with `400`.
+- **Request:**
 
 ```json
 {
@@ -120,20 +200,54 @@ Example:
 }
 ```
 
-Created responses use HTTP `201` and return the incident document in `data`.
+- **Response (`201`):** Returns the created incident document in `data`.
+- **Errors:** `400` validation failure, `413` payload > 1 MB.
 
-### `PATCH /incidents/:id`
+---
 
-Updates only allowlisted incident fields; the existing timeline cannot be replaced through this route. Partial updates are checked against the resulting state. Reopening clears `resolvedAt` but preserves notes and resolution text. Editing an already-resolved incident preserves its resolution date. Protected fields such as `_id`, timestamps, `resolvedAt`, and `timeline` are rejected.
+### `PATCH /api/incidents/:id`
 
-### `DELETE /incidents/:id`
+Partially updates allowlisted incident fields. Existing `timeline` entries are never replaced via this endpoint.
 
-Deletes the record and returns `204 No Content`; there is no response body.
+- **Request:**
 
-### `POST /incidents/:id/timeline`
+```json
+{
+  "status": "resolved",
+  "rootCause": "Atlas allowlist did not include the new host IP.",
+  "resolution": "Updated the Atlas Network Access allowlist."
+}
+```
 
-Adds one note to the embedded timeline. Notes must contain non-whitespace text and be no longer than 3,000 characters. The server generates the entry ObjectId and timestamp.
+- **Business rules:**
+  - At least one allowed field must be provided.
+  - Transitioning to `resolved` sets `resolvedAt` (and requires non-empty `rootCause` and `resolution`).
+  - Editing an already-resolved incident preserves `resolvedAt`.
+  - Reopening (`open` or `investigating`) clears `resolvedAt` to `null` while preserving `timeline`, `rootCause`, `resolution`, and `preventionNotes`.
+- **Response (`200`):** `{ "success": true, "data": { ...updatedIncident } }`
+- **Errors:** `400` validation/protected-field/missing-resolution error, `404` not found.
+
+---
+
+### `DELETE /api/incidents/:id`
+
+Deletes an incident permanently.
+
+- **Response (`204`):** Empty response body.
+- **Errors:** `400` invalid ObjectId, `404` not found.
+
+---
+
+### `POST /api/incidents/:id/timeline`
+
+Appends one timestamped investigation note to `incident.timeline`.
+
+- **Request:**
 
 ```json
 { "note": "Compared the deployment allowlist with the host address." }
 ```
+
+- **Validation rules:** Only `note` is permitted; must be a non-whitespace string up to `3000` characters. Server assigns `_id` and `createdAt`.
+- **Response (`201`):** Returns the updated incident document in `data`.
+- **Errors:** `400` invalid ID, blank note, or extra fields; `404` incident not found.

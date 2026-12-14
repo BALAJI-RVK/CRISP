@@ -3,9 +3,13 @@ node_modules/
 .env.*
 !.env.example
 client/dist/
+coverage/
 server/coverage/
 *.log
 npm-debug.log*
 .DS_Store
 Thumbs.db
 *.tmp
+.vscode/
+*.pem
+*.key

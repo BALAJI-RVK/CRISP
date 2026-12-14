@@ -2,41 +2,60 @@
 
 ## Similar incident detection
 
-While a new report is being entered, the client waits 350 ms after the latest edit, then sends title, error message, description, and tags to `POST /api/incidents/similar`. It aborts older requests when the form changes, so stale suggestions are not displayed.
+While a new incident is entered on the create screen, the client waits 350 ms after the latest edit, then posts `title`, `errorMessage`, `description`, and `tags` to `POST /api/incidents/similar`. An `AbortController` cancels in-flight requests whenever form fields change so stale suggestions never overwrite newer input.
 
-The deterministic scoring implementation is in `server/utils/incidentSimilarity.js`:
+### Deterministic scoring algorithm
 
-1. Apply Unicode NFKC normalization and lowercase the input.
-2. Extract unique letter/number tokens and remove common words and generic terms such as “error”, “issue”, and “failure”.
-3. Compare corresponding report fields and score shared distinct terms:
-   - Title: 3 points per shared keyword.
-   - Error message: 3 points per shared keyword.
-   - Exact normalized tag: 2 points.
-   - Description: 1 point per shared keyword.
-4. Exclude zero-score reports; sort by score, then resolved status, then most recently updated; return no more than three.
+Implemented in `server/utils/incidentSimilarity.js`:
 
-Each result includes its incident ID, title, status, severity, and matching keywords. The client links directly to that earlier case file. No confidence percentages are generated.
+1. Apply Unicode `NFKC` normalization and lowercase each field.
+2. Extract unique alphanumeric tokens (`/[\p{L}\p{N}]+/gu`) with length > 1, removing common English stop words and generic incident terms (`again`, `error`, `issue`, `failed`, `failure`).
+3. Score overlapping distinct tokens per matching field:
+   - **Title:** `3` points per shared keyword
+   - **Error message:** `3` points per shared keyword
+   - **Tags:** `2` points per exact normalized tag match
+   - **Description:** `1` point per shared keyword
+   - Formula: `score = titleMatches * 3 + errorMatches * 3 + tagMatches * 2 + descriptionMatches * 1`
+4. Exclude candidates with `score === 0`.
+5. Sort matches by:
+   1. `score` descending
+   2. `status === 'resolved'` preferred on equal scores
+   3. `updatedAt` descending
+6. Cap results at **3** items, returning `_id`, `title`, `status`, `severity`, and `matchingKeywords`.
 
-This approach is explainable and small enough for a personal archive, but it is lexical overlap rather than semantic understanding. It cannot infer synonyms, context, root cause, or whether two different errors share a fix. It currently reads candidate incident summaries into application memory; a much larger archive would benefit from a database-side candidate prefilter or a search index.
+### Algorithm limitations
+
+- Lexical token overlap only: it cannot recognize synonyms (e.g., `timeout` vs `timed out` or `auth` vs `login`), semantic meaning, or shared root causes phrased differently.
+- No confidence percentages are computed or displayed.
+- `findSimilar` currently reads candidate incident summaries (`title`, `description`, `errorMessage`, `tags`, `status`, `severity`, `updatedAt`) into application memory, which works well for a personal archive but would need database-side indexing/prefiltering for large datasets.
+
+---
 
 ## Engineering Insights calculations
 
-`GET /api/incidents/insights` uses a MongoDB `$facet` aggregation in `server/controllers/incidentController.js` to calculate summary counts, severity counts, common tags, and resolution durations from stored incidents.
+`GET /api/incidents/insights` runs a MongoDB `$facet` aggregation pipeline in `server/controllers/incidentController.js`, formatted by `server/utils/incidentInsights.js`:
 
-- **Total:** all incident documents.
-- **Active:** documents whose status is open or investigating.
-- **Resolved:** documents whose status is resolved.
-- **Resolution rate:** `resolved / total * 100`, rounded to one decimal place. It is zero when total is zero.
-- **Average elapsed resolution time:** average of `resolvedAt - createdAt` in milliseconds for resolved records with date-typed timestamps and non-negative duration. The response includes the number of records with usable timestamps. When none qualify, the average is `null`.
-- **Severity distribution:** count per supported severity; missing categories are returned as zero.
-- **Frequent technology tags:** occurrences per tag, ordered by count and tag name, capped at eight.
+- **Total (`total`):** Total incident document count.
+- **Active (`active`):** Count of incidents where `status` is `open` or `investigating`.
+- **Resolved (`resolved`):** Count of incidents where `status` is `resolved`.
+- **Resolution rate (`resolutionRate`):** `total === 0 ? 0 : Math.round((resolved / total) * 1000) / 10` (percentage rounded to 1 decimal place).
+- **Average elapsed resolution time (`averageElapsedResolutionMs`):** Average of `resolvedAt - createdAt` (milliseconds) across `resolved` documents where both `createdAt` and `resolvedAt` are BSON `date` values and `resolvedAt >= createdAt`. Also returns `resolvedWithTimestamps`. Returns `null` when no record qualifies.
+- **Severity distribution (`severityDistribution`):** Counts across `['low', 'medium', 'high', 'critical']`; missing severities default to `0`.
+- **Technology tag frequency (`topTags`):** Unwinds `tags`, groups by tag, sorts by `count` descending then tag name ascending, and limits to the top **8** tags.
 
-Elapsed resolution time measures calendar time between creating and resolving a report. It is not active debugging time, does not account for pauses, and should not be used as an engineer performance measure. Missing or invalid resolution dates are excluded instead of being fabricated. Empty datasets return zeros, an empty tag list, and no average duration.
+### Empty dataset and timestamp rules
 
-The UI displays the returned values with editorial typography, thin separators, and CSS horizontal bars. No charting library or hardcoded statistic is used.
+- Empty database returns `{ total: 0, active: 0, resolved: 0, resolutionRate: 0, averageElapsedResolutionMs: null, resolvedWithTimestamps: 0, severityDistribution: [...all 0], topTags: [] }`.
+- Elapsed resolution time measures calendar duration from creation to resolution, not hands-on debugging time, and must not be treated as a developer productivity metric.
 
-## Prevention notes and Markdown export
+---
 
-Prevention notes are optional and stored on the incident as a trimmed string with a 5,000-character limit. They are included in search and in Markdown exports.
+## Relevant implementation files
 
-The detail page builds the export with the native Blob API. Error output is fenced with a backtick run longer than any run inside the error text, preserving multiline stack traces and embedded Markdown fences. The filename is normalized to safe lowercase ASCII with a short incident identifier.
+- `server/utils/incidentSimilarity.js` — keyword extraction, scoring, tie-breaking, and limit logic
+- `server/utils/incidentInsights.js` — `$facet` response shaping and empty-state defaults
+- `server/controllers/incidentController.js` — `findSimilar` and `getInsights` handlers
+- `server/validators/incidentValidator.js` — `similarIncidentValidator` request checks
+- `client/src/pages/IncidentFormPage.jsx` — debounced similar-incident lookup and UI panel
+- `client/src/pages/InsightsPage.jsx` — Engineering Insights rendering and CSS bar widths
+- `client/src/services/incidentExport.js` — Markdown export with dynamic code fencing

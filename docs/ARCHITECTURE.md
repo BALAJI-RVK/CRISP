@@ -1,19 +1,34 @@
 # CRISP architecture
 
-CRISP is a single-user incident journal with a React client and an Express API backed by MongoDB. The browser talks to the API with the native Fetch API. The API validates and allowlists request data before it reaches the Mongoose model. There is no authentication; keep this app on a local machine or behind controlled access.
+CRISP is a single-user incident journal with a React client and an Express API backed by MongoDB. The browser communicates with the API using the native Fetch API. The API validates and allowlists request payloads before they reach the Mongoose model. There is no authentication; run CRISP locally or behind controlled access.
 
-## Components
+## System architecture
 
-- `client/src/pages` owns the archive, incident editor, incident detail, Insights, and About screens.
-- `client/src/components` contains reusable interface pieces such as the header, status and severity labels, and incident rows. The timeline and forms remain close to their page-level interactions.
-- `client/src/services` contains the API client and native Markdown export so pages do not construct request URLs or download content independently.
-- `server/app.js` configures Express middleware and routes without opening a port, so tests can import the app.
-- `server/server.js` loads configuration, connects to MongoDB, and only then starts the HTTP listener.
-- `server/routes` maps HTTP paths to controller actions. `server/controllers` applies the request and response flow. `server/validators` checks incoming fields, while `server/middleware` handles validation and unexpected errors.
-- `server/models/Incident.js` defines the single `incidents` collection and its embedded investigation entries.
-- `server/utils` holds deterministic keyword similarity and the response formatting for aggregated insights.
+```mermaid
+flowchart LR
+  User([Developer]) --> Client[React + Vite Frontend]
+  Client -->|Fetch JSON over HTTP| API[Express API]
+  API --> HelmetCors[Helmet + CORS]
+  HelmetCors --> Validators[express-validator & Allowlists]
+  Validators --> Controllers[Incident & Insights Controllers]
+  Controllers --> Utils[Similarity & Insights Utilities]
+  Controllers --> Model[Mongoose Incident Model]
+  Model --> DB[(MongoDB Atlas / Local MongoDB)]
+```
 
-## Request lifecycle
+## Frontend component organization
+
+- `client/src/App.jsx` defines routes (`/`, `/incidents/new`, `/insights`, `/about`, `/incidents/:id/edit`, `/incidents/:id`) and wraps pages with `Header` and the footer.
+- `client/src/pages` owns page-level state and interactions:
+  - `ArchivePage.jsx`: global stats strip, debounced search and filter bar, and incident list.
+  - `IncidentFormPage.jsx`: create/edit form, field-level validation rendering, and live debounced similar-incident lookup (create mode only).
+  - `IncidentDetailPage.jsx`: case-file display, Markdown export trigger, chronological timeline note submission, and deletion confirmation.
+  - `InsightsPage.jsx`: summary metrics, elapsed resolution time, severity distribution bars, and top tags.
+  - `AboutPage.jsx`: CRISP philosophy and author attribution.
+- `client/src/components` holds reusable UI primitives (`Header`, `Status`, `Severity`, `ErrorState`, `PageIntro`, `IncidentRow`).
+- `client/src/services` isolates HTTP requests (`api.js`) and client-side `.md` export generation (`incidentExport.js`).
+
+## Backend request lifecycle
 
 ```mermaid
 sequenceDiagram
@@ -32,59 +47,70 @@ sequenceDiagram
     UI-->>Developer: Updated archive, detail, or feedback state
 ```
 
-## Data model
+- `server/app.js` configures Helmet, CORS origin checks, `express.json({ limit: '1mb' })`, `/api/health`, `/api/incidents`, 404 fallback, and centralized error handling without binding a port so tests can import `app` directly.
+- `server/server.js` loads `.env`, awaits `connectDatabase()`, and starts listening only after MongoDB connects.
+- `server/routes/incidentRoutes.js` mounts fixed routes (`/stats`, `/insights`, `/similar`) before dynamic `/:id` routes.
 
-The `incidents` collection stores title, description, optional error message, severity, status, normalized tags, an embedded `timeline`, optional root cause, resolution, and prevention notes, `resolvedAt`, and Mongoose `createdAt`/`updatedAt` timestamps. Prevention notes are optional and default to an empty string, so older MongoDB records remain usable. Each timeline entry has a generated ObjectId, a required note, and a server-generated timestamp. Embedding notes keeps the investigation history with its incident and lets a single incident response include its complete case file.
+## API design and data validation
 
-## API contract
+- All endpoints return `{ success: true, data }` on success or `{ success: false, message, errors }` on failure, except `DELETE /api/incidents/:id` which returns `204 No Content`.
+- `server/validators/incidentValidator.js` explicitly allowlists body keys (`title`, `description`, `errorMessage`, `severity`, `status`, `tags`, `rootCause`, `resolution`, `preventionNotes`), rejects protected fields (`_id`, `timeline`, `resolvedAt`, `createdAt`, `updatedAt`), validates MongoDB ObjectIds, and checks length/enum bounds before controllers execute.
+- `search` query inputs are regex-escaped (`escapeRegex`) before constructing `RegExp`.
 
-All API responses use `{ success, data }` for successful JSON requests and `{ success: false, message, errors }` for errors. Deletion returns `204 No Content` with no body. The frontend must not attempt to parse a body from a 204 response.
+## MongoDB schema
 
-| Method and path | Purpose |
-| --- | --- |
-| `GET /api/health` | Report API and database availability |
-| `GET /api/incidents` | List most recently updated incidents; supports `search`, `status`, `severity`, and `tag` |
-| `GET /api/incidents/stats` | Global total, active, and resolved counts, independent of list filters |
-| `GET /api/incidents/insights` | MongoDB-aggregated counts, resolution rate, elapsed resolution time, severity distribution, and frequent tags |
-| `POST /api/incidents/similar` | Validate entered incident fields and return up to three scored archive matches |
-| `GET /api/incidents/:id` | Retrieve one incident |
-| `POST /api/incidents` | Create an incident |
-| `PATCH /api/incidents/:id` | Update allowlisted fields without replacing its timeline |
-| `DELETE /api/incidents/:id` | Delete an incident |
-| `POST /api/incidents/:id/timeline` | Append one investigation note |
+`server/models/Incident.js` defines the `incidents` collection with `strict: 'throw'` and automatic `createdAt`/`updatedAt` timestamps:
 
-The stats route is registered before the dynamic `:id` route. Search text is escaped before regular-expression use. MongoDB filters and updates are assembled from validated values rather than passing request objects directly to Mongoose.
+| Field | Type | Constraints / Defaults |
+|---|---|---|
+| `title` | `String` | Required, trimmed, max `120` chars |
+| `description` | `String` | Required, trimmed, max `5000` chars |
+| `errorMessage` | `String` | Optional, trimmed, max `10000` chars, default `''` |
+| `severity` | `String` | Enum `low`, `medium`, `high`, `critical` (default `medium`) |
+| `status` | `String` | Enum `open`, `investigating`, `resolved` (default `open`) |
+| `tags` | `[String]` | Trimmed, normalized lowercase, deduplicated, max `10` items of `30` chars |
+| `timeline` | `[TimelineEntry]` | Embedded subdocuments `{ _id, note (max 3000), createdAt }` |
+| `rootCause` | `String` | Trimmed, max `5000` chars, default `''` (required when `resolved`) |
+| `resolution` | `String` | Trimmed, max `5000` chars, default `''` (required when `resolved`) |
+| `preventionNotes` | `String` | Optional, trimmed, max `5000` chars, default `''` |
+| `resolvedAt` | `Date \| null` | Server-managed (`null` unless `status === 'resolved'`) |
 
-## Similar incident scoring
+## Error handling
 
-`server/utils/incidentSimilarity.js` normalizes text with Unicode normalization and lowercasing, extracts unique letter and number tokens, and removes common words and generic error terms. It compares corresponding fields: shared title tokens score 3 each, shared error-message tokens 3, exact normalized tags 2, and shared description tokens 1. Zero-score records are removed. Results sort by score, resolved status as a tie-breaker, then most recently updated, and are capped at three. The client debounces requests and aborts stale requests. Matching keywords are returned for display. This is transparent keyword overlap; it does not infer meaning, synonyms, or root cause, and its score is not a confidence percentage.
+- `server/middleware/validate.js` converts `express-validator` errors into `400` responses with `{ field, message }` entries.
+- `server/middleware/errorHandler.js` maps:
+  - `entity.too.large` -> `413`
+  - Mongoose `ValidationError` and `StrictModeError` -> `400`
+  - Disconnected Mongoose selection errors -> `503`
+  - Unhandled exceptions -> `500` with generic message (stack traces and credentials are never sent to clients).
 
-## Engineering insights
+## Incident lifecycle
 
-`GET /api/incidents/insights` uses a MongoDB `$facet` aggregation for counts, severity, frequent tags, and average resolution duration. Resolution rate is `resolved / total * 100`; it is zero when total is zero. Average elapsed resolution time uses `resolvedAt - createdAt` for resolved records with valid dates and non-negative durations. Missing timestamps are excluded, and an empty set yields a null average. This is calendar elapsed time, not hands-on debugging time. The page renders counts with CSS bars and no chart library.
+```mermaid
+stateDiagram-v2
+    [*] --> open : Create incident (resolvedAt = null)
+    open --> investigating : PATCH status = investigating
+    investigating --> resolved : PATCH status = resolved + rootCause + resolution (server sets resolvedAt)
+    open --> resolved : PATCH status = resolved + rootCause + resolution (server sets resolvedAt)
+    resolved --> resolved : PATCH other fields (resolvedAt preserved)
+    resolved --> open : PATCH status = open (resolvedAt cleared; notes & resolution kept)
+    resolved --> investigating : PATCH status = investigating (resolvedAt cleared; notes & resolution kept)
+```
 
-## Prevention and Markdown export
+## Similar incident scoring, Insights, and Export
 
-`preventionNotes` is an optional, trimmed string up to 5,000 characters. It is included in field allowlists, validation, search, create/edit forms, incident details, and Markdown export. The schema default supports existing records with no stored value.
+- **Similar incidents (`server/utils/incidentSimilarity.js`):** NFKC-normalized lowercase token overlap (title 3, error message 3, exact tag 2, description 1), stop-word filtering, zero-score exclusion, resolved tie-breaker, capped at 3. Client debounces 350 ms and aborts stale requests.
+- **Engineering Insights (`server/utils/incidentInsights.js`):** MongoDB `$facet` aggregation for summary counts, severity counts, top 8 tags, and average `resolvedAt - createdAt` across resolved records with valid non-negative timestamps.
+- **Markdown export (`client/src/services/incidentExport.js`):** Native `Blob` export with dynamic backtick fence sizing and safe ASCII filenames.
 
-The detail page creates a Markdown document with native `Blob` and object URL APIs. It includes incident metadata, description, error output, timestamped timeline, root cause, resolution, prevention notes, and dates. The code-fence length grows beyond any backtick run in the error text so multiline output is not truncated by Markdown formatting. The filename is restricted to safe ASCII characters and includes a short record identifier.
+## Security considerations
 
-## Product philosophy and navigation
+- Helmet adds standard security headers, CORS limits browser origins to `CLIENT_ORIGIN`, and JSON payloads are capped at `1mb`.
+- Update payloads are allowlisted and raw `req.body` / `req.query` objects are never passed directly to Mongoose filters.
+- Secrets remain in gitignored `.env` files; tests require a separate `TEST_MONGODB_URI` whose database name contains `test` and differs from `MONGODB_URI`.
 
-CRISP means Capture, Resolve, Investigate, Store, Prevent. These words describe the product philosophy, not a required step-by-step workflow. Journal and Insights appear in the small top navigation; About CRISP is available in the footer. The wordmark returns to the journal.
+## Architectural decisions and trade-offs
 
-## Business rules
-
-- Title and description must contain non-whitespace text. Severity is `low`, `medium`, `high`, or `critical`; status is `open`, `investigating`, or `resolved`.
-- Tags are trimmed, normalized, deduplicated, and limited to 10 values of at most 30 characters each. Optional prevention notes are limited to 5,000 characters.
-- A resolved incident requires a nonempty root cause and resolution. The server sets `resolvedAt`, preserves it for edits to an already resolved incident, and clears it when the incident is reopened.
-- Reopening does not erase notes, root cause, or resolution. General incident updates cannot replace the timeline; notes are appended through the timeline endpoint.
-- IDs are validated before database lookup. Protected fields such as `_id`, timestamps, and `resolvedAt` are controlled by the server.
-
-## Security and operational notes
-
-Helmet adds standard HTTP security headers, CORS allows the configured client origin, and JSON request bodies have a size limit. CORS is a browser policy, not authentication. The application has no accounts or authorization and is intended for local or controlled demonstration use, not unrestricted public deployment. Secrets belong in ignored `.env` files; only placeholder values belong in `.env.example` files. Tests must use a separately configured database and must never clear an unverified application database.
-
-## Tradeoffs
-
-The application uses a small MVC-inspired layout and keeps business rules close to the API handlers and model. It avoids a separate service layer, client state framework, and heavyweight UI library to make the code easier to follow in an internship assessment. The embedded timeline is practical for a personal journal; a high-volume multi-user product might need separate event storage and access control.
+- **Embedded timeline vs separate collection:** Embedding `timeline` inside each incident document allows single-query case-file retrieval and atomic document reads, which fits a personal journal. A high-volume multi-user system would move timeline events to a separate collection.
+- **Minimal layers:** Keeps Express routes, validators, controllers, and pure utility modules straightforward to trace without service/repository boilerplate or client state libraries.
+- **Lexical similarity vs embeddings:** Deterministic keyword overlap needs zero external APIs or vector infrastructure and explains matches via exact shared terms, trading semantic recall for transparency and simplicity.

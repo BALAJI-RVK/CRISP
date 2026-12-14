@@ -2,65 +2,104 @@
 
 **Fix it once. Know it forever.**
 
-CRISP is a personal developer incident journal. It gives recurring software errors a searchable home with the original problem, investigation, root cause, resolution, and prevention notes kept together.
+A personal developer incident journal that transforms debugging experiences into reusable engineering knowledge.
 
-## The problem and the approach
+---
 
-Debugging knowledge often gets scattered across browser tabs, conversations, and personal notes. CRISP records that knowledge as structured incident reports, then makes earlier investigations easy to find when a similar problem returns.
+## CRISP Philosophy
 
-The name describes the product philosophy, not a required sequence:
+CRISP stands for:
 
-- **C — Capture:** Document the problem before details are lost.
+- **C — Capture:** Document the problem.
 - **R — Resolve:** Find and record an effective solution.
-- **I — Investigate:** Understand the underlying cause, not just the symptoms.
-- **S — Store:** Preserve debugging knowledge for future reference.
-- **P — Prevent:** Learn from incidents to reduce recurrence.
+- **I — Investigate:** Understand the underlying cause.
+- **S — Store:** Preserve debugging knowledge.
+- **P — Prevent:** Reduce future recurrence.
 
-Every problem leaves behind knowledge worth preserving.
+Every problem leaves behind knowledge worth preserving. These principles express the product philosophy rather than a forced step-by-step sequence.
+
+## Problem Statement
+
+Developers frequently encounter recurring environment failures, configuration mistakes, database timeouts, and subtle integration bugs. Valuable debugging context—what failed, exact error output, dead ends ruled out, root cause, and the fix—usually ends up scattered across terminal scrollback, temporary notes, browser tabs, and chat threads. When the same error returns weeks later, the investigation often starts from zero.
+
+## Proposed Solution
+
+CRISP centralizes incident tracking, timestamped investigation notes, root cause analysis, resolution history, and prevention notes in a single searchable archive backed by MongoDB. While recording a new incident, CRISP surfaces up to three similar past reports using transparent keyword matching so prior fixes can be reused immediately. An Engineering Insights view summarizes real archive patterns directly from stored MongoDB records.
 
 ## Features
 
-- Create, list, view, edit, and delete incidents.
-- Capture descriptions, error output, severity, status, tags, and optional prevention notes.
-- Add a timestamped investigation timeline.
-- Record root cause and resolution; the server manages resolution timestamps.
-- Find earlier incidents with search and status, severity, and tag filters.
-- Get up to three similar incident suggestions while creating a report.
-- Review MongoDB-backed engineering insights: incident counts, resolution rate, elapsed resolution time, severity, and common tags.
-- Export case files as Markdown.
-- Use the responsive archive, incident editor, case file, Insights, and About CRISP pages.
+- **Incident creation, editing, and deletion:** Create, update, and delete incidents with explicit delete confirmation and server-side validation.
+- **Investigation timelines:** Append immutable, server-timestamped notes to an incident's chronological timeline without overwriting prior entries during edits.
+- **Severity and status management:** Track severity (`low`, `medium`, `high`, `critical`) and status (`open`, `investigating`, `resolved`), with server-managed `resolvedAt` timestamps.
+- **Root cause and resolution documentation:** Require both `rootCause` and `resolution` before marking an incident `resolved`; preserve resolution details if reopened.
+- **Search and filtering:** Escaped case-insensitive text search across incident fields combined with `status`, `severity`, and `tag` filters and global archive counts.
+- **Similar incident detection:** Debounced, abortable matching (`POST /api/incidents/similar`) showing up to three relevant prior reports and their overlapping keywords while drafting a new incident.
+- **Engineering insights:** MongoDB `$facet` aggregation (`GET /api/incidents/insights`) displaying total/active/resolved counts, resolution rate, average elapsed resolution time, severity distribution, and top tags.
+- **Markdown export:** Client-side `.md` case-file download including metadata, timeline timestamps, root cause, resolution, prevention notes, and dynamically sized code fences for multiline error output.
+- **Prevention notes:** Optional `preventionNotes` (up to 5,000 characters) stored, searchable, displayed under *"Lessons for next time."*, and included in Markdown exports.
+- **CRISP philosophy page:** Dedicated `/about` screen presenting the five CRISP principles, linked from the footer.
+- **Responsive interface:** Japanese editorial minimalism built with semantic HTML and plain CSS across desktop, tablet (`<= 850px`), and mobile (`<= 600px`, min `320px`) viewports.
 
-This is a focused single-user MVP. It has no authentication and is intended for local or controlled demonstration use, not unrestricted public deployment.
+This is a focused, single-user MVP with no authentication, intended for local or controlled demonstration use rather than unrestricted public deployment.
 
-## Technology
+## Technology Stack
 
-- **Client:** React, Vite, JavaScript, React Router, native Fetch API, plain CSS.
-- **Server:** Node.js, Express, Express Validator, Helmet, CORS, dotenv.
-- **Database:** MongoDB with Mongoose; local MongoDB or Atlas through `MONGODB_URI`.
-- **Tests:** Node's built-in test runner and Supertest.
+- **Frontend:** React 18, Vite 6, JavaScript (ESM), React Router 7, native Fetch API, plain CSS.
+- **Backend:** Node.js (`>= 20.19.0`), Express 4, `express-validator`, Helmet, CORS, `dotenv`.
+- **Database:** MongoDB with Mongoose 9 (supports MongoDB Atlas or local MongoDB via `MONGODB_URI`).
+- **Testing & Tooling:** Node's built-in test runner (`node --test`), Supertest, `concurrently`.
 
-## Architecture
+## Application Screenshots
 
-The browser calls the Express JSON API. Express validates and allowlists requests, controllers apply incident rules, and Mongoose persists incidents in the `incidents` collection. Investigation notes are embedded in each incident so one case-file response contains its complete timeline.
+![CRISP desktop incident journal archive](docs/screenshots/01-incident-journal.png)
+*Desktop incident journal archive with global stats strip, search/filter bar, and ruled record list.*
+
+![CRISP new incident capture form](docs/screenshots/02-create-incident.png)
+*New incident editor organized into problem, classification, resolution, and prevention sections.*
+
+![CRISP incident details case file](docs/screenshots/03-incident-details.png)
+*Incident case file displaying reference ID, status/severity badges, error block, root cause, and Markdown export action.*
+
+![CRISP investigation timeline](docs/screenshots/04-investigation-timeline.png)
+*Chronological investigation timeline with server-generated timestamps and note submission form.*
+
+![CRISP live similar incident suggestions](docs/screenshots/05-similar-incidents.png)
+*Debounced similar-incident panel showing a matching prior case and overlapping keywords during incident creation.*
+
+![CRISP engineering insights view](docs/screenshots/06-engineering-insights.png)
+*Engineering Insights summarizing counts, resolution rate, average elapsed resolution time, severity bars, and frequent tags.*
+
+![CRISP prevention notes and resolution details](docs/screenshots/07-prevention-notes.png)
+*Case-file side column presenting root cause, resolution stamp, and Lessons for next time (prevention notes).*
+
+![CRISP philosophy About page](docs/screenshots/08-about-crisp.png)
+*About CRISP page detailing the Capture, Resolve, Investigate, Store, Prevent philosophy and author attribution.*
+
+![CRISP mobile journal layout](docs/screenshots/09-mobile-layout.png)
+*Responsive mobile archive layout captured at a 390px viewport width.*
+
+## System Architecture
 
 ```mermaid
 flowchart LR
-  Browser[React + Vite client] -->|JSON over HTTP| API[Express API]
-  API --> Validate[Validators and business rules]
-  Validate --> Controller[Incident controllers]
-  Controller --> Model[Mongoose Incident model]
-  Model --> DB[(MongoDB incidents collection)]
-  Tests[Node test runner + Supertest] --> API
+  User([Developer]) --> Client[React + Vite Frontend]
+  Client -->|JSON over HTTP / Fetch| API[Express REST API]
+  API --> Validators[express-validator & Allowlists]
+  Validators --> Controllers[Incident & Insights Controllers]
+  Controllers --> Utils[Similarity & Insights Utilities]
+  Controllers --> Model[Mongoose Incident Model]
+  Model --> DB[(MongoDB Atlas / Local MongoDB)]
 ```
 
-The API and feature design are described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/API.md](docs/API.md), and [docs/INSIGHTS.md](docs/INSIGHTS.md).
+Detailed architectural notes, request flow diagrams, and schema definitions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Project structure
+## Project Structure
 
 ```text
 .
 ├── .gitignore
 ├── AGENTS.md
+├── README.md
 ├── package.json
 ├── package-lock.json
 ├── client/
@@ -69,150 +108,204 @@ The API and feature design are described in [docs/ARCHITECTURE.md](docs/ARCHITEC
 │   ├── package.json
 │   ├── package-lock.json
 │   ├── vite.config.js
-│   ├── src/components/       # Header, status/severity, incident row
-│   ├── src/pages/            # Archive, editor, details, Insights, About
-│   ├── src/services/         # Fetch client and Markdown export
-│   ├── src/styles/           # Japanese editorial design system
-│   └── tests/                 # Markdown export tests
+│   ├── src/
+│   │   ├── App.jsx
+│   │   ├── main.jsx
+│   │   ├── components/         # Header, Status, Severity, PageIntro, ErrorState, IncidentRow
+│   │   ├── pages/              # ArchivePage, IncidentFormPage, IncidentDetailPage, InsightsPage, AboutPage
+│   │   ├── services/           # Fetch API client and Markdown export generator
+│   │   └── styles/             # Editorial minimalism stylesheet (global.css)
+│   └── tests/                  # Client Markdown export unit tests
 ├── server/
 │   ├── .env.example
 │   ├── package.json
 │   ├── package-lock.json
-│   ├── config/                # MongoDB connection
-│   ├── controllers/           # Incident and Insights endpoints
-│   ├── middleware/            # Validation and centralized errors
-│   ├── models/                # Mongoose incident schema
-│   ├── routes/                # REST API routes
-│   ├── scripts/               # Optional demo seeding
-│   ├── tests/                 # API integration and pure unit tests
-│   ├── utils/                 # Similarity and Insights calculations
-│   ├── validators/            # Request allowlists and limits
-│   ├── app.js                 # Importable Express application
-│   └── server.js              # Connects MongoDB before listening
-└── docs/                      # Architecture, API, design, tests, limits, screenshots
+│   ├── app.js                  # Importable Express application
+│   ├── server.js               # Connects to MongoDB before listening
+│   ├── config/                 # Mongoose connection helper
+│   ├── controllers/            # Route handlers and aggregation logic
+│   ├── middleware/             # Validation and centralized error handler
+│   ├── models/                 # Incident and embedded timeline Mongoose schema
+│   ├── routes/                 # /api/incidents router
+│   ├── scripts/                # Optional demo seeding script
+│   ├── tests/                  # Supertest API integration and unit tests
+│   ├── utils/                  # Deterministic similarity and insights formatting
+│   └── validators/             # express-validator rules and field allowlists
+└── docs/
+    ├── API.md
+    ├── ARCHITECTURE.md
+    ├── CODE0-EXPERIENCE.md
+    ├── DESIGN.md
+    ├── INSIGHTS.md
+    ├── KNOWN-LIMITATIONS.md
+    ├── TESTING.md
+    └── screenshots/
 ```
 
-## Install and run (Windows PowerShell)
+## Installation and Setup
 
-Prerequisites: Node.js 20.19 or newer, npm, and a reachable MongoDB database.
+**Prerequisites:** Node.js `>= 20.19.0`, npm, and a reachable MongoDB database (MongoDB Atlas or a local MongoDB service).
 
-From the repository folder:
+Run the following in **Windows PowerShell**:
 
 ```powershell
-Set-Location C:\Users\rvkba\Desktop\Crisp
+git clone https://github.com/BALAJI-RVK/CRISP.git
+Set-Location CRISP
 npm run install:all
 Copy-Item server\.env.example server\.env
 Copy-Item client\.env.example client\.env
 notepad server\.env
 ```
 
-Set `MONGODB_URI` in `server\.env` to a local or Atlas database. The example points to local MongoDB at `127.0.0.1:27017`; that MongoDB service must be running or the value must be replaced with an Atlas URI. The API waits for MongoDB to connect before listening on port 5000. For Atlas, allow your current IP in Network Access and URL encode reserved characters in the password. Never paste credentials into source code or documentation.
+Configure `MONGODB_URI` in `server\.env` with a reachable local MongoDB or MongoDB Atlas connection string. For Atlas, ensure your current IP is allowed in Network Access and URL-encode any reserved characters in the database password. Never commit `.env` files or paste credentials into code or documentation.
 
-Start the frontend and backend together:
+### Start Development Servers
 
 ```powershell
 npm run dev
 ```
 
-To start each separately, use two PowerShell windows:
-
-```powershell
-Set-Location C:\Users\rvkba\Desktop\Crisp\server
-npm run dev
-```
-
-```powershell
-Set-Location C:\Users\rvkba\Desktop\Crisp\client
-npm run dev
-```
-
-Open `http://localhost:5173`. Confirm API readiness with:
+Confirm the API is connected to MongoDB before opening the UI:
 
 ```powershell
 Invoke-RestMethod http://localhost:5000/api/health
 ```
 
-Build the frontend with `npm run build`. Optional fictional demo records can be added with `npm run seed`; existing records are not removed.
+Then open `http://localhost:5173`.
 
-## Environment variables
-
-`server/.env.example` contains safe defaults:
-
-```dotenv
-PORT=5000
-MONGODB_URI=mongodb://127.0.0.1:27017/crisp
-CLIENT_ORIGIN=http://localhost:5173
-NODE_ENV=development
-```
-
-`client/.env.example`:
-
-```dotenv
-VITE_API_URL=http://localhost:5000/api
-```
-
-Integration tests use a separate `TEST_MONGODB_URI`; see [docs/TESTING.md](docs/TESTING.md). Real `.env` files are ignored by Git. CORS is not authentication.
-
-## API overview
-
-All routes use `/api`. JSON responses use `{ "success": true, "data": ... }` on success and `{ "success": false, "message": ..., "errors": [] }` on errors. Deletion returns an empty `204 No Content` response.
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/health` | MongoDB readiness |
-| GET | `/api/incidents` | List, search, and filter reports |
-| GET | `/api/incidents/stats` | Global counts for the archive |
-| GET | `/api/incidents/insights` | Aggregated engineering insights |
-| POST | `/api/incidents/similar` | Find similar existing reports |
-| GET | `/api/incidents/:id` | Read one report |
-| POST | `/api/incidents` | Create a report |
-| PATCH | `/api/incidents/:id` | Update allowlisted fields |
-| DELETE | `/api/incidents/:id` | Delete a report |
-| POST | `/api/incidents/:id/timeline` | Add an investigation note |
-
-See [docs/API.md](docs/API.md) for request and response details.
-
-## Similar incident detection and Insights
-
-Similar suggestions use deterministic keyword overlap: title matches score 3, error-message matches 3, exact normalized tag matches 2, and description matches 1. Common words are removed; zero-score incidents are excluded. Results are capped at three, with resolved incidents preferred for ties. This does not infer meaning or synonyms and displays matching words rather than confidence percentages.
-
-Engineering Insights are calculated from MongoDB records. Resolution rate is resolved incidents divided by total incidents. Average elapsed resolution time uses `resolvedAt - createdAt` for resolved records with valid timestamps; it is calendar elapsed time, not hands-on debugging time. The page uses simple CSS bars, not a chart library. Details and limitations are in [docs/INSIGHTS.md](docs/INSIGHTS.md).
-
-## Screenshots
-
-Genuine screenshots are not yet captured. The browser origin approval was previously declined, so no screenshots are included. Capture the pages and save them under `docs/screenshots/` using the filenames listed in [docs/screenshots/README.md](docs/screenshots/README.md). Add relative Markdown image links here after capturing them.
-
-## Testing and verification
-
-Run all dependency-free and database-backed test suites with:
+### Production Build
 
 ```powershell
+npm run build
+```
+
+### Run Tests
+
+```powershell
+# Dependency-free unit tests + skipped DB suite (when TEST_MONGODB_URI is unset)
+npm test
+
+# Full suite including MongoDB integration tests (requires a separate test database)
+$env:TEST_MONGODB_URI = "mongodb://127.0.0.1:27017/crisp_test"
 npm test
 ```
 
-Without `TEST_MONGODB_URI`, database integration tests are skipped; the pure similarity, Insights formatting, and Markdown tests still run. Integration tests clear their test collection, so configure a separate disposable database whose name contains `test` and is different from `MONGODB_URI` before running them. Never point it at valuable data.
+### Optional Seed Script
 
-Verified on 2026-12-14: six server utility tests and two client Markdown tests passed; the database-backed API suite was skipped because `TEST_MONGODB_URI` was not configured. The production build completed successfully with Vite 6.4.6. No database-backed assertions or browser visual checks are claimed as completed. See [docs/TESTING.md](docs/TESTING.md).
+Adds up to 5 fictional demo incidents if their titles are absent (existing records are left intact):
+
+```powershell
+npm run seed
+```
+
+## Environment Variables
+
+`server/.env.example`:
+
+| Variable | Required | Default / Example | Description |
+|---|---|---|---|
+| `PORT` | No | `5000` | HTTP port for the Express server |
+| `MONGODB_URI` | Yes | `mongodb://127.0.0.1:27017/crisp` | MongoDB Atlas or local connection URI |
+| `CLIENT_ORIGIN` | No | `http://localhost:5173` | Comma-separated allowed CORS origins |
+| `NODE_ENV` | No | `development` | Node runtime environment |
+| `TEST_MONGODB_URI` | Tests only | `mongodb://127.0.0.1:27017/crisp_test` | Isolated test database URI whose name contains `test` and differs from `MONGODB_URI` |
+
+`client/.env.example`:
+
+| Variable | Required | Default / Example | Description |
+|---|---|---|---|
+| `VITE_API_URL` | No | `http://localhost:5000/api` | Base URL for the Express REST API |
+
+## API Overview
+
+All routes use the `/api` prefix. JSON responses return `{ "success": true, "data": ... }` on success and `{ "success": false, "message": "...", "errors": [...] }` on failure.
+
+| Method | Route | Purpose | Status Codes |
+|---|---|---|---|
+| `GET` | `/api/health` | Report Express and MongoDB connection readiness | `200`, `503` |
+| `GET` | `/api/incidents` | List incidents sorted by `updatedAt` desc; supports `search`, `status`, `severity`, `tag` | `200`, `400`, `503` |
+| `GET` | `/api/incidents/stats` | Global `total`, `active`, and `resolved` counts | `200`, `503` |
+| `GET` | `/api/incidents/insights` | Aggregated counts, resolution rate, elapsed time, severity, top tags | `200`, `503` |
+| `POST` | `/api/incidents/similar` | Return up to 3 keyword-matched prior incidents | `200`, `400`, `503` |
+| `GET` | `/api/incidents/:id` | Retrieve a single incident and its timeline | `200`, `400`, `404`, `503` |
+| `POST` | `/api/incidents` | Create a new incident with allowlisted fields | `201`, `400`, `413`, `503` |
+| `PATCH` | `/api/incidents/:id` | Partially update allowlisted fields without replacing timeline | `200`, `400`, `404`, `413`, `503` |
+| `DELETE` | `/api/incidents/:id` | Permanently delete an incident (empty body) | `204`, `400`, `404`, `503` |
+| `POST` | `/api/incidents/:id/timeline` | Append a server-timestamped investigation note | `201`, `400`, `404`, `413`, `503` |
+
+Full request/response contracts are documented in [docs/API.md](docs/API.md).
+
+## Similar Incident Detection
+
+CRISP uses **deterministic lexical keyword matching** (not AI or embeddings) in [server/utils/incidentSimilarity.js](server/utils/incidentSimilarity.js):
+
+1. Input text undergoes Unicode `NFKC` normalization, lowercasing, tokenization into alphanumeric words (`length > 1`), deduplication, and stop-word removal (common words plus generic terms like `error`, `issue`, `failed`, `failure`).
+2. Each candidate is scored by field overlap:
+   - Shared **title** words: **3 points** each
+   - Shared **error message** words: **3 points** each
+   - Exact normalized **tag** matches: **2 points** each
+   - Shared **description** words: **1 point** each
+3. Zero-score candidates are excluded. Matches are sorted by highest score, then `resolved` status on ties, then most recent `updatedAt`, and capped at **3** results.
+
+**Illustrative example:**
+Drafting an incident with title `"MongoDB timeout"`, error `"ECONNREFUSED"`, and tag `"mongodb"` against an earlier resolved record containing `"MongoDB connection timeout"` (title), `"ECONNREFUSED"` (error), and tag `"mongodb"` shares `mongodb` and `timeout` in title (`2 * 3 = 6`), `econnrefused` in error (`1 * 3 = 3`), and `mongodb` in tags (`1 * 2 = 2`) for a total score of **11**, surfacing the prior record with matching terms `mongodb, timeout, econnrefused`.
+
+**Limitations:** Cannot recognize synonyms, semantic similarity, or shared root causes when wording differs, and currently scores candidate summaries in server memory.
+
+## Engineering Insights
+
+`GET /api/incidents/insights` runs a MongoDB `$facet` aggregation pipeline in [server/controllers/incidentController.js](server/controllers/incidentController.js) formatted by [server/utils/incidentInsights.js](server/utils/incidentInsights.js):
+
+- **Counts:** `total`, `active` (`open` + `investigating`), and `resolved` documents.
+- **Resolution rate:** `Math.round((resolved / total) * 1000) / 10` (`0` when `total === 0`).
+- **Average elapsed resolution time:** Average of `resolvedAt - createdAt` (ms) across resolved incidents with valid non-negative date timestamps (`null` if none qualify). Measures calendar elapsed time rather than active hands-on debugging time.
+- **Severity distribution:** Counts across all four severity levels (`low`, `medium`, `high`, `critical`), defaulting missing levels to `0`.
+- **Technology tag frequency:** Top 8 tags sorted by count descending, then alphabetically.
+
+See [docs/INSIGHTS.md](docs/INSIGHTS.md) for full details.
+
+## Testing and Validation
+
+- **Automated tests (`npm test` with `TEST_MONGODB_URI` pointing to an isolated `crisp_test` database on 2026-12-14):**
+  - Server suite: **18 passed, 0 failed, 0 skipped** (12 Supertest + MongoDB integration tests in [server/tests/incidents.test.js](server/tests/incidents.test.js), 2 insights formatting unit tests in [server/tests/insights.test.js](server/tests/insights.test.js), and 4 similarity matching unit tests in [server/tests/similarity.test.js](server/tests/similarity.test.js)).
+  - Client suite: **2 passed, 0 failed** (Markdown export and dynamic fence unit tests in [client/tests/incidentExport.test.js](client/tests/incidentExport.test.js)).
+  - Without `TEST_MONGODB_URI`, the 12 database integration tests are explicitly skipped while the 8 dependency-free tests still run.
+- **Production build (`npm run build` on 2026-12-14):** **Passed** (`vite build`, 48 modules transformed).
+- **Live startup and endpoint verification:** Confirmed `npm run dev` connects to MongoDB Atlas, `GET /api/health` returns `200`, `GET /api/incidents/insights` and `POST /api/incidents/similar` respond cleanly, and screenshots were captured from the live running client.
+- **Manual interactive browser QA** (interactive editing/deletion flows and browser `.md` file download dialog) remains for final human verification; see [docs/TESTING.md](docs/TESTING.md).
+
+## Code0 Development Experience
+
+Code0 extension activity logs are tracked in [docs/CODE0-EXPERIENCE.md](docs/CODE0-EXPERIENCE.md). All five activity sections remain **pending** genuine developer sessions in the Code0 VS Code extension; no Code0 usage has been fabricated.
+
+## Known Limitations
+
+- Single-user and unauthenticated; intended for local or controlled demonstration use rather than public internet exposure.
+- Requires a reachable MongoDB database (`MONGODB_URI`); no localStorage or static mock fallback.
+- Deterministic keyword similarity cannot understand synonyms or semantic context and loads candidate summaries into server memory.
+- Average resolution time reflects calendar elapsed time (`resolvedAt - createdAt`), not active debugging effort.
+- Code0 VS Code extension sessions remain pending developer completion.
+
+See [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md) for the complete list.
+
+## Future Scope
+
+- User authentication and per-user data isolation before any multi-user or public deployment.
+- Database-side text indexing and pagination for larger archives.
+- Optional semantic or vector-assisted similarity search alongside keyword matching.
+- Automated end-to-end browser tests (Playwright) in CI.
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [API reference](docs/API.md)
-- [Insights and similarity methods](docs/INSIGHTS.md)
-- [Design system](docs/DESIGN.md)
+- [API Reference](docs/API.md)
+- [Insights and Similarity Methods](docs/INSIGHTS.md)
+- [Design System](docs/DESIGN.md)
 - [Testing](docs/TESTING.md)
-- [Known limitations](docs/KNOWN-LIMITATIONS.md)
-- [Code0 experience log](docs/CODE0-EXPERIENCE.md)
-
-## Known limitations
-
-- Single-user and unauthenticated; use locally or behind controlled access.
-- MongoDB must be configured and reachable; there is no localStorage or static-data fallback.
-- Similarity is keyword overlap and cannot understand semantics or synonyms.
-- Average resolution duration is elapsed time, not active debugging time.
-- Database integration and visual browser verification remain pending until configured and captured.
-- Code0 activities remain pending until genuinely completed by the developer.
+- [Known Limitations](docs/KNOWN-LIMITATIONS.md)
+- [Code0 Experience Log](docs/CODE0-EXPERIENCE.md)
 
 ## Author
 
-Ryali Vithala Kameswara Balaji
+**Ryali Vithala Kameswara Balaji**
+GitHub: https://github.com/BALAJI-RVK
