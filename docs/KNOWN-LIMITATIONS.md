@@ -7,7 +7,7 @@ These are current product boundaries and architectural trade-offs for CRISP as a
 - **Lexical keyword similarity:** Matching uses normalized token overlap and fixed field weights (`title` 3, `errorMessage` 3, `tags` 2, `description` 1). It cannot infer synonyms, semantics, or shared root causes phrased differently. Candidate summaries are read into server memory, which fits a personal journal rather than large multi-thousand-record collections.
 - **Elapsed time is not active debugging time:** Engineering Insights calculates `resolvedAt - createdAt`, measuring calendar duration rather than hands-on investigation hours.
 - **Manual interactive browser QA:** Automated API integration tests, client unit tests, production build, and headless screenshot rendering are verified; interactive browser CRUD/download flows remain manual checks in `docs/TESTING.md`.
-- **Code0 record pending:** `docs/CODE0-EXPERIENCE.md` contains the required activity template and remains pending genuine extension sessions by the developer.
+- **Code0 execution blocked:** Code0 (`Test Writer` and custom `crispo` agent) was configured in VS Code, but attempted technical reviews were blocked by a missing GitHub Copilot CLI / `PATH` prerequisite. See `docs/CODE0-EXPERIENCE.md` and `docs/CODE0-PRODUCT-FEEDBACK.md`.
 - **No production deployment configuration:** There is no hosting manifest, TLS termination, authentication layer, automated database backup, or rate-limiting setup included.
 
 ## Possible future improvements

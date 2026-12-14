@@ -135,10 +135,13 @@ Detailed architectural notes, request flow diagrams, and schema definitions live
     ├── API.md
     ├── ARCHITECTURE.md
     ├── CODE0-EXPERIENCE.md
+    ├── CODE0-PRODUCT-FEEDBACK.md
+    ├── CODE0-REVIEW.md
     ├── DESIGN.md
     ├── INSIGHTS.md
     ├── KNOWN-LIMITATIONS.md
     ├── TESTING.md
+    ├── code0-evidence/
     └── screenshots/
 ```
 
@@ -274,9 +277,12 @@ See [docs/INSIGHTS.md](docs/INSIGHTS.md) for full details.
 - **Live startup and endpoint verification:** Confirmed `npm run dev` connects to MongoDB Atlas, `GET /api/health` returns `200`, `GET /api/incidents/insights` and `POST /api/incidents/similar` respond cleanly, and screenshots were captured from the live running client.
 - **Manual interactive browser QA** (interactive editing/deletion flows and browser `.md` file download dialog) remains for final human verification; see [docs/TESTING.md](docs/TESTING.md).
 
-## Code0 Development Experience
+### Code0 Integration and Developer Experience
 
-Code0 extension activity logs are tracked in [docs/CODE0-EXPERIENCE.md](docs/CODE0-EXPERIENCE.md). All five activity sections remain **pending** genuine developer sessions in the Code0 VS Code extension; no Code0 usage has been fabricated.
+During the Frigga Cloud Labs assessment, Code0 (CodeZero) was installed in Visual Studio Code on the CRISP workspace, where its workflow sections, automation settings, `Test Writer` configuration, and custom `crispo` technical review agent were set up. Attempted technical reviews were blocked at execution time by a local GitHub Copilot CLI installation/`PATH` dependency error and remain unresolved pending CLI setup.
+
+- [Code0 Developer Experience Report & Activity Log](docs/CODE0-EXPERIENCE.md)
+- [Code0 Product Feedback & Onboarding Proposal](docs/CODE0-PRODUCT-FEEDBACK.md)
 
 ## Known Limitations
 
@@ -284,7 +290,7 @@ Code0 extension activity logs are tracked in [docs/CODE0-EXPERIENCE.md](docs/COD
 - Requires a reachable MongoDB database (`MONGODB_URI`); no localStorage or static mock fallback.
 - Deterministic keyword similarity cannot understand synonyms or semantic context and loads candidate summaries into server memory.
 - Average resolution time reflects calendar elapsed time (`resolvedAt - createdAt`), not active debugging effort.
-- Code0 VS Code extension sessions remain pending developer completion.
+- Code0 technical review prompts were blocked at runtime by an unresolved local Copilot CLI prerequisite (setup and agent configuration are documented in `docs/CODE0-EXPERIENCE.md`).
 
 See [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md) for the complete list.
 
@@ -303,7 +309,9 @@ See [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md) for the complete list
 - [Design System](docs/DESIGN.md)
 - [Testing](docs/TESTING.md)
 - [Known Limitations](docs/KNOWN-LIMITATIONS.md)
-- [Code0 Experience Log](docs/CODE0-EXPERIENCE.md)
+- [Code0 Experience Report](docs/CODE0-EXPERIENCE.md)
+- [Code0 Product Feedback](docs/CODE0-PRODUCT-FEEDBACK.md)
+- [Code0 Marketplace Review Draft](docs/CODE0-REVIEW.md)
 
 ## Author
 
